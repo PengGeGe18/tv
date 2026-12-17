@@ -179,30 +179,33 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Decode Android keystore (optional)
+      - name: Initialize Android project
+        run: pnpm exec tauri android init --ci
+
+      # Tauri 2 只认 gen/android/keystore.properties + Gradle signingConfigs，
+      # 因此要在 init 之后注入签名配置（脚本幂等，未配置密钥时自动跳过）
+      - name: Configure Android signing
         env:
           ANDROID_SIGNING_KEY_JKS_BASE64: ${{ secrets.ANDROID_SIGNING_KEY_JKS_BASE64 }}
+          ANDROID_KEY_BASE64: ${{ secrets.ANDROID_KEY_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -z "$ANDROID_SIGNING_KEY_JKS_BASE64" ]; then
-            echo "未配置签名密钥，将生成未签名 APK"
-            exit 0
+          node scripts/android-signing.mjs
+          if [ -f src-tauri/gen/android/keystore.properties ]; then
+            echo "SIGNING_ENABLED=true" >> "$GITHUB_ENV"
           fi
-          echo "$ANDROID_SIGNING_KEY_JKS_BASE64" | base64 --decode > release_keystore.jks
-          {
-            echo "TAURI_ANDROID_KEYSTORE_PATH=${{ github.workspace }}/release_keystore.jks"
-            echo "TAURI_ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD"
-            echo "TAURI_ANDROID_KEY_ALIAS=$ANDROID_KEY_ALIAS"
-            echo "TAURI_ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD"
-          } >> "$GITHUB_ENV"
-
-      - name: Initialize Android project
-        run: pnpm exec tauri android init --ci
 
       - name: Build Android APK
         run: pnpm exec tauri android build --apk
+
+      - name: Verify APK signature
+        if: env.SIGNING_ENABLED == 'true'
+        run: |
+          APK=$(ls src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk | head -1)
+          echo "校验签名：$APK"
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$APK"
 
       - name: Upload Android artifacts
         uses: actions/upload-artifact@v7
