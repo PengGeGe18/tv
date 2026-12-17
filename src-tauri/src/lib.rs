@@ -48,12 +48,15 @@ pub fn run() {
             #[cfg(desktop)]
             {
                 let url = format!("http://127.0.0.1:{}/", port);
+                let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/128x128.png"))
+                    .expect("加载窗口图标失败");
                 tauri::WebviewWindowBuilder::new(
                     _app,
                     "main",
                     tauri::WebviewUrl::External(url.parse().expect("valid url")),
                 )
                 .title("TV")
+                .icon(icon)?
                 .inner_size(1280.0, 800.0)
                 .min_inner_size(800.0, 600.0)
                 .build()?;
