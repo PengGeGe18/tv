@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { LiveSourceConfig, SourceConfig } from './types';
 import { db, type SourceRow } from './db';
+import { api } from './client-api';
 
 const toConfig = (r: SourceRow): SourceConfig => ({
   key: r.key,
@@ -11,6 +12,33 @@ const toConfig = (r: SourceRow): SourceConfig => ({
 
 /** 归一化对比键：去尾斜杠、小写，避免同一源被重复导入 */
 const urlKey = (url: string) => url.replace(/\/+$/, '').toLowerCase();
+
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** 把当前源列表快照写入配置文件（校验/去重由后端完成） */
+export async function persistSourcesFile(): Promise<void> {
+  try {
+    const [sources, liveSources] = await Promise.all([
+      db.sources.orderBy('order').toArray(),
+      db.liveSources.orderBy('order').toArray(),
+    ]);
+    await api.saveSourcesFile({
+      sources: sources.map((r) => ({ key: r.key, name: r.name, url: r.url, isAdult: r.isAdult })),
+      liveSources: liveSources.map((r) => ({ key: r.key, name: r.name, url: r.url, epg: r.epg })),
+    });
+  } catch {
+    // 落盘失败不影响本地库继续使用（例如只读环境）
+  }
+}
+
+/** 变更后延迟合并写盘，避免批量导入时逐条写文件 */
+export function schedulePersistSourcesFile(): void {
+  if (persistTimer) clearTimeout(persistTimer);
+  persistTimer = setTimeout(() => {
+    persistTimer = null;
+    void persistSourcesFile();
+  }, 300);
+}
 
 export interface ImportResult {
   imported: number;
@@ -56,6 +84,7 @@ export const useSources = create<SourceState>((set, get) => ({
       createdAt: Date.now(),
     });
     await get().load();
+    schedulePersistSourcesFile();
   },
 
   update: async (key, patch) => {
@@ -67,12 +96,14 @@ export const useSources = create<SourceState>((set, get) => ({
         isAdult: patch.isAdult ?? row.isAdult,
       });
       await get().load();
+    schedulePersistSourcesFile();
     }
   },
 
   remove: async (key) => {
     await db.sources.where('key').equals(key).delete();
     await get().load();
+    schedulePersistSourcesFile();
   },
 
   seedIfEmpty: async (defaults) => {
@@ -91,6 +122,7 @@ export const useSources = create<SourceState>((set, get) => ({
       });
     }
     await get().load();
+    schedulePersistSourcesFile();
   },
 
   importSources: async (items) => {
@@ -119,6 +151,7 @@ export const useSources = create<SourceState>((set, get) => ({
       imported++;
     }
     await get().load();
+    schedulePersistSourcesFile();
     return { imported, skipped };
   },
 }));
@@ -169,11 +202,13 @@ export const useLiveSources = create<LiveSourceState>((set, get) => ({
       createdAt: Date.now(),
     });
     await get().load();
+    schedulePersistSourcesFile();
   },
 
   remove: async (key) => {
     await db.liveSources.where('key').equals(key).delete();
     await get().load();
+    schedulePersistSourcesFile();
   },
 
   seedIfEmpty: async (defaults) => {
@@ -192,6 +227,7 @@ export const useLiveSources = create<LiveSourceState>((set, get) => ({
       });
     }
     await get().load();
+    schedulePersistSourcesFile();
   },
 
   importLiveSources: async (items) => {
@@ -220,6 +256,7 @@ export const useLiveSources = create<LiveSourceState>((set, get) => ({
       imported++;
     }
     await get().load();
+    schedulePersistSourcesFile();
     return { imported, skipped };
   },
 }));

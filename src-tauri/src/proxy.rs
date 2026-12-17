@@ -24,6 +24,19 @@ fn is_douban_host(host: &str) -> bool {
         || h.ends_with(".doubanio.com")
 }
 
+/// 目标为常见图片扩展名时，要求上游返回的确实是图片，
+/// 避免把图床反爬返回的 HTML 页面当图片转发给前端。
+fn is_image_target(url: &str) -> bool {
+    let Ok(parsed) = Url::parse(url) else {
+        return false;
+    };
+    let path = parsed.path().to_lowercase();
+    const IMAGE_EXTS: [&str; 8] = [
+        ".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".bmp", ".ico",
+    ];
+    IMAGE_EXTS.iter().any(|ext| path.ends_with(ext))
+}
+
 fn stream_body(response: reqwest::Response) -> Body {
     let stream = response.bytes_stream().map(|res| match res {
         Ok(bytes) => Ok::<Bytes, std::io::Error>(bytes),
@@ -104,6 +117,14 @@ pub async fn handle_proxy(state: &AppState, req_headers: &HeaderMap, target_url:
     let is_m3u8 = content_type.contains("mpegurl")
         || content_type.contains("x-mpegurl")
         || is_m3u8_target_url(target_url);
+
+    if !is_m3u8
+        && is_image_target(target_url)
+        && response.status().is_success()
+        && !content_type.starts_with("image/")
+    {
+        return json_error("上游返回的不是图片（可能被图床反爬拦截）", 502);
+    }
 
     if is_m3u8 {
         let upstream_status = response.status().as_u16();

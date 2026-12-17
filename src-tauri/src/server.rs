@@ -45,6 +45,14 @@ pub fn build_router(state: AppState) -> Router {
             get(crate::download::download_list).post(crate::download::download_start),
         )
         .route("/api/download/cancel", post(crate::download::download_cancel))
+        .route(
+            "/api/sources/file",
+            get(crate::source_store::get_sources_file).put(crate::source_store::put_sources_file),
+        )
+        .route(
+            "/api/ui-state",
+            get(crate::ui_state::get_ui_state).put(crate::ui_state::put_ui_state),
+        )
         .with_state(state)
         .fallback(frontend_fallback)
 }

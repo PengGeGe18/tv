@@ -1,8 +1,14 @@
+import { useEffect, useRef } from 'react';
 import { BrowserRouter, NavLink, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { StatusProvider } from '@/lib/status';
+import { StatusProvider, useStatus } from '@/lib/status';
+import { useLiveSources, useSources } from '@/lib/store';
+import { bootstrapSources, ensureSourcesFile, syncDefaultSubscriptions } from '@/lib/sources-sync';
+import { useSearch } from '@/lib/search-store';
+import { api } from '@/lib/client-api';
 import DownloadPanel from '@/components/DownloadPanel';
 import Home from '@/pages/Home';
+import Search from '@/pages/Search';
 import Watch from '@/pages/Watch';
 import Sources from '@/pages/Sources';
 import Live from '@/pages/Live';
@@ -29,6 +35,9 @@ function Header() {
           <NavLink to="/" end className={linkCls}>
             首页
           </NavLink>
+          <NavLink to="/search" className={linkCls}>
+            搜索
+          </NavLink>
           <NavLink to="/live" className={linkCls}>
             直播
           </NavLink>
@@ -41,25 +50,72 @@ function Header() {
   );
 }
 
+/**
+ * 启动引导：加载源配置文件 → 播种默认源（仅无文件时）→ 同步预置订阅。
+ * 配置以文件为准，页面里的增删改会由 store 自动回写文件。
+ */
+function SourcesBootstrap() {
+  const { status } = useStatus();
+  const started = useRef(false);
+
+  useEffect(() => {
+    if (!status || started.current) return;
+    started.current = true;
+    void (async () => {
+      // 界面偏好（最近搜索词）与源列表分开落盘
+      try {
+        const ui = await api.loadUiState();
+        useSearch.getState().hydrateRecent(ui.recentSearches, ui.lastKeyword);
+      } catch {
+        // 读取失败就退回 localStorage 缓存
+      }
+
+      const result = await bootstrapSources();
+      if (!result.fromFile) {
+        if (status.defaultSources?.length) {
+          await useSources.getState().seedIfEmpty(status.defaultSources);
+        }
+        if (status.defaultLiveSources?.length) {
+          await useLiveSources.getState().seedIfEmpty(status.defaultLiveSources);
+        }
+        await ensureSourcesFile();
+      }
+      await syncDefaultSubscriptions(status.defaultSubscriptions);
+    })();
+  }, [status]);
+
+  return null;
+}
+
+function Footer() {
+  const { status } = useStatus();
+  return (
+    <footer className="border-t border-white/5 px-4 py-4 text-center text-xs text-gray-600">
+      TV · Tauri + Rust 桌面版
+      {status?.version ? <span className="ml-1">· v{status.version}</span> : null}
+    </footer>
+  );
+}
+
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <StatusProvider>
+          <SourcesBootstrap />
           <div className="flex min-h-full flex-col">
             <Header />
             <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5">
               <Routes>
                 <Route path="/" element={<Home />} />
+                <Route path="/search" element={<Search />} />
                 <Route path="/live" element={<Live />} />
                 <Route path="/watch" element={<Watch />} />
                 <Route path="/sources" element={<Sources />} />
               </Routes>
             </main>
             <DownloadPanel />
-            <footer className="border-t border-white/5 px-4 py-4 text-center text-xs text-gray-600">
-              TV · Tauri + Rust 桌面版
-            </footer>
+            <Footer />
           </div>
         </StatusProvider>
       </BrowserRouter>

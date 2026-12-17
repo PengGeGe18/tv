@@ -137,7 +137,7 @@ export default function Watch() {
 
   return (
     <div>
-      <Link to="/" className="text-sm text-gray-400 hover:text-gray-200">
+      <Link to="/search" className="text-sm text-gray-400 hover:text-gray-200">
         ← 返回搜索
       </Link>
 

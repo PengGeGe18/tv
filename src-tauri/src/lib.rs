@@ -19,10 +19,12 @@ mod recommend;
 mod routes;
 mod search;
 mod server;
+mod source_store;
 mod ssrf;
 mod state;
 mod subscription;
 mod types;
+mod ui_state;
 mod upstream_limits;
 
 use std::sync::Mutex;

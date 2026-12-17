@@ -1,6 +1,6 @@
 'use client';
 
-import type { SearchResponse, SearchStreamEvent, SourceSearchOutcome, VideoDetail, DoubanResponse, BangumiCalendarResponse, AuthStatusResponse, SourceConfig, SearchResultItem, LivePlaylistResponse, LiveEpgResponse, SourceListPayload, QualityProbeItem, QualityProbeResult, DownloadTask } from './types';
+import type { SearchResponse, SearchStreamEvent, SourceSearchOutcome, VideoDetail, DoubanResponse, BangumiCalendarResponse, AuthStatusResponse, SourceConfig, SearchResultItem, LivePlaylistResponse, LiveEpgResponse, SourceListPayload, QualityProbeItem, QualityProbeResult, DownloadTask, LiveSourceConfig, SourcesFileResponse } from './types';
 
 /**
  * 客户端 API 封装（本版本无访问密码，直接请求）。
@@ -188,6 +188,28 @@ export const api = {
       return { ok: false, ms: Math.round(performance.now() - start), detail: undefined as VideoDetail | undefined, error: err instanceof Error ? err.message : '失败' };
     }
   },
+
+  /** 读取落盘的源配置文件（不存在时 exists=false） */
+  loadSourcesFile: () => request<SourcesFileResponse>('/api/sources/file'),
+
+  /** 覆盖写入源配置文件（后端会校验/去重后落盘） */
+  saveSourcesFile: (body: { sources: SourceConfig[]; liveSources: LiveSourceConfig[] }) =>
+    request<{ ok: boolean; path: string; sources: number; liveSources: number }>('/api/sources/file', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+
+  /** 读取界面偏好（最近搜索词），落盘于 <数据目录>/ui.json */
+  loadUiState: () =>
+    request<{ recentSearches: string[]; lastKeyword?: string | null; path: string }>('/api/ui-state'),
+
+  saveUiState: (body: { recentSearches: string[]; lastKeyword?: string }) =>
+    request<{ ok: boolean; recentSearches: number; path: string }>('/api/ui-state', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
 
   /** 点播源探活：以搜索 "test" 的耗时与结果量衡量可用性 */
   testSource: (url: string) =>

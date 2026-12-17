@@ -1,20 +1,25 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { useLiveSources, useSources } from '@/lib/store';
-import { useStatus } from '@/lib/status';
 import { api } from '@/lib/client-api';
 import type { SourceConfig } from '@/lib/types';
 import { parseSourceListPayload } from '@/lib/source-list';
 
 export default function Sources() {
-  const { sources, load, add, update, remove, seedIfEmpty, importSources } = useSources();
+  const { sources, load, add, remove, importSources } = useSources();
   const { liveSources, load: loadLive, importLiveSources } = useLiveSources();
-  const { status } = useStatus();
+
+  // 源配置文件信息（路径展示给用户，方便备份/迁移）
+  const { data: sourcesFile } = useQuery({
+    queryKey: ['sources-file'],
+    queryFn: () => api.loadSourcesFile(),
+    staleTime: 30_000,
+  });
 
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [isAdult, setIsAdult] = useState(false);
-  const [editingKey, setEditingKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
 
@@ -43,13 +48,6 @@ export default function Sources() {
     void load();
     void loadLive();
   }, [load, loadLive]);
-
-  useEffect(() => {
-    const defaults = status?.defaultSources;
-    if (defaults && defaults.length > 0) {
-      void seedIfEmpty(defaults);
-    }
-  }, [status, seedIfEmpty]);
 
   /** 拉取远程订阅并导入点播源 + 直播源 */
   const importSubscription = async () => {
@@ -121,15 +119,6 @@ export default function Sources() {
     setName('');
     setUrl('');
     setIsAdult(false);
-    setEditingKey(null);
-  };
-
-  const startEdit = (s: SourceConfig) => {
-    setEditingKey(s.key);
-    setName(s.name);
-    setUrl(s.url);
-    setIsAdult(!!s.isAdult);
-    setMsg('');
   };
 
   const submit = async (e: FormEvent) => {
@@ -147,13 +136,8 @@ export default function Sources() {
     setBusy(true);
     setMsg('');
     try {
-      if (editingKey) {
-        await update(editingKey, { name: n, url: u, isAdult });
-        setMsg('已更新');
-      } else {
-        await add({ name: n, url: u, isAdult });
-        setMsg('已添加');
-      }
+      await add({ name: n, url: u, isAdult });
+      setMsg('已添加');
       resetForm();
     } catch {
       setMsg('保存失败');
@@ -167,7 +151,6 @@ export default function Sources() {
     setBusy(true);
     try {
       await remove(s.key);
-      if (editingKey === s.key) resetForm();
     } finally {
       setBusy(false);
     }
@@ -242,48 +225,23 @@ export default function Sources() {
   return (
     <div>
       <div className="mb-4 flex items-center justify-between">
-        <h1 className="text-xl font-semibold">点播源管理</h1>
+        <h1 className="text-xl font-semibold">源管理</h1>
         <Link to="/" className="text-sm text-gray-400 hover:text-gray-200">
           ← 返回首页
         </Link>
       </div>
 
-      <form
-        onSubmit={submit}
-        className="mb-4 rounded-lg border border-white/5 bg-surface p-4"
-      >
-        <div className="grid gap-3 sm:grid-cols-[1fr_2fr_auto]">
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="源名称（如：卧龙资源）"
-            className="rounded-lg border border-gray-700 bg-black/30 px-3 py-2 text-sm outline-none focus:border-primary"
-          />
-          <input
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder="API 地址（如 https://example.com/api.php/provide/vod）"
-            className="rounded-lg border border-gray-700 bg-black/30 px-3 py-2 text-sm outline-none focus:border-primary"
-          />
-          <button
-            type="submit"
-            disabled={busy}
-            className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-          >
-            {editingKey ? '保存' : '添加'}
-          </button>
+      {sourcesFile && (
+        <div className="mb-4 rounded-lg border border-white/5 bg-surface px-3 py-2 text-[11px] leading-relaxed text-gray-500">
+          <span className="text-gray-400">配置文件：</span>
+          <span className="break-all">{sourcesFile.path}</span>
+          <span className="ml-1">
+            {sourcesFile.exists
+              ? `（已保存 ${sourcesFile.sources.length} 个点播源、${sourcesFile.liveSources.length} 个直播源，修改后自动写入）`
+              : '（尚未生成，首次修改源后自动创建）'}
+          </span>
         </div>
-        <label className="mt-3 flex items-center gap-2 text-xs text-gray-400">
-          <input
-            type="checkbox"
-            checked={isAdult}
-            onChange={(e) => setIsAdult(e.target.checked)}
-            className="accent-primary"
-          />
-          标记为成人内容源（搜索时可过滤）
-        </label>
-        {msg && <p className="mt-2 text-xs text-gray-400">{msg}</p>}
-      </form>
+      )}
 
       {/* 远程订阅导入 */}
       <div className="mb-4 rounded-lg border border-white/5 bg-surface p-4">
@@ -380,29 +338,44 @@ export default function Sources() {
         )}
       </div>
 
-      {/* 发布源列表 */}
-      <div className="mb-6 rounded-lg border border-white/5 bg-surface p-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="text-sm font-medium text-gray-200">发布源列表</div>
+      <div className="mb-2 mt-6 text-sm font-medium text-gray-200">添加点播源</div>
+
+      <form
+        onSubmit={submit}
+        className="mb-4 rounded-lg border border-white/5 bg-surface p-4"
+      >
+        <div className="grid gap-3 sm:grid-cols-[1fr_2fr_auto]">
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="源名称"
+            className="rounded-lg border border-gray-700 bg-black/30 px-3 py-2 text-sm outline-none focus:border-primary"
+          />
+          <input
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="API 地址（如 https://example.com/api.php/provide/vod）"
+            className="rounded-lg border border-gray-700 bg-black/30 px-3 py-2 text-sm outline-none focus:border-primary"
+          />
           <button
-            type="button"
-            onClick={() => void publish()}
-            disabled={publishing || (sources.length === 0 && liveSources.length === 0)}
-            className="rounded border border-white/10 px-3 py-1 text-xs text-gray-300 hover:bg-surface-hover disabled:opacity-40"
+            type="submit"
+            disabled={busy}
+            className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
           >
-            {publishing ? '发布中…' : '发布到公开粘贴板'}
+            添加
           </button>
-          <span className="text-[11px] text-gray-600">
-            会把当前 {sources.length} 个点播源、{liveSources.length} 个直播源发布到公开可读的粘贴板
-          </span>
         </div>
-        {publishMsg && <p className="mt-2 text-xs text-gray-400">{publishMsg}</p>}
-        {publishUrl && (
-          <a href={publishUrl} target="_blank" rel="noreferrer" className="mt-1 block truncate text-xs text-primary hover:underline">
-            {publishUrl}
-          </a>
-        )}
-      </div>
+        <label className="mt-3 flex items-center gap-2 text-xs text-gray-400">
+          <input
+            type="checkbox"
+            checked={isAdult}
+            onChange={(e) => setIsAdult(e.target.checked)}
+            className="accent-primary"
+          />
+          标记为成人内容源（搜索时可过滤）
+        </label>
+        {msg && <p className="mt-2 text-xs text-gray-400">{msg}</p>}
+      </form>
 
       {sources.length === 0 ? (
         <div className="rounded-lg border border-dashed border-white/10 p-8 text-center text-sm text-gray-500">
@@ -440,12 +413,6 @@ export default function Sources() {
                 {probingKey === s.key ? '测活中…' : '测活'}
               </button>
               <button
-                onClick={() => startEdit(s)}
-                className="rounded px-2 py-1 text-xs text-gray-300 hover:bg-surface-hover"
-              >
-                编辑
-              </button>
-              <button
                 onClick={() => void doRemove(s)}
                 className="rounded px-2 py-1 text-xs text-red-400 hover:bg-red-500/10"
               >
@@ -480,6 +447,30 @@ export default function Sources() {
           ))}
         </ul>
       )}
+      {/* 发布源列表 */}
+      <div className="mb-6 rounded-lg border border-white/5 bg-surface p-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="text-sm font-medium text-gray-200">发布源列表</div>
+          <button
+            type="button"
+            onClick={() => void publish()}
+            disabled={publishing || (sources.length === 0 && liveSources.length === 0)}
+            className="rounded border border-white/10 px-3 py-1 text-xs text-gray-300 hover:bg-surface-hover disabled:opacity-40"
+          >
+            {publishing ? '发布中…' : '发布到公开粘贴板'}
+          </button>
+          <span className="text-[11px] text-gray-600">
+            会把当前 {sources.length} 个点播源、{liveSources.length} 个直播源发布到公开可读的粘贴板
+          </span>
+        </div>
+        {publishMsg && <p className="mt-2 text-xs text-gray-400">{publishMsg}</p>}
+        {publishUrl && (
+          <a href={publishUrl} target="_blank" rel="noreferrer" className="mt-1 block truncate text-xs text-primary hover:underline">
+            {publishUrl}
+          </a>
+        )}
+      </div>
+
     </div>
   );
 }

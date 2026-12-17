@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api, type LiveProbeResult } from '@/lib/client-api';
-import { useStatus } from '@/lib/status';
 import { useLiveSources } from '@/lib/store';
 import type { LiveChannel, LiveEpgResponse, LivePlaylistResponse, LiveSourceConfig } from '@/lib/types';
 import Player from '@/components/Player';
@@ -41,8 +40,7 @@ function statusTitle(r?: LiveProbeResult): string {
 }
 
 export default function Live() {
-  const { liveSources, load, add, remove, seedIfEmpty } = useLiveSources();
-  const { status } = useStatus();
+  const { liveSources, load, add, remove } = useLiveSources();
 
   const [activeKey, setActiveKey] = useState('');
   const [playlist, setPlaylist] = useState<LivePlaylistResponse | null>(null);
@@ -68,13 +66,6 @@ export default function Live() {
   useEffect(() => {
     void load();
   }, [load]);
-
-  useEffect(() => {
-    const defaults = status?.defaultLiveSources;
-    if (defaults && defaults.length > 0) {
-      void seedIfEmpty(defaults);
-    }
-  }, [status, seedIfEmpty]);
 
   // 默认选中第一个直播源
   useEffect(() => {

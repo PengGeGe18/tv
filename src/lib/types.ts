@@ -253,3 +253,13 @@ export interface DownloadTask {
   filePath?: string;
   createdAt: number;
 }
+
+/** 源配置文件（/api/sources/file） */
+export interface SourcesFileResponse {
+  /** 落盘路径，展示在源管理页面 */
+  path: string;
+  exists: boolean;
+  sources: SourceConfig[];
+  liveSources: LiveSourceConfig[];
+  updatedAt: number;
+}
