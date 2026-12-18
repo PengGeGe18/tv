@@ -2,7 +2,7 @@
 // 在 `tauri android init` 之后补齐 Android 工程的构建准备：
 // 1. 补权限声明与明文 HTTP 开关（模板只声明了 INTERNET，且 release 默认禁止明文）；
 // 2. 注入 release 签名配置（Tauri 2 不读签名环境变量，只认 keystore.properties + Gradle signingConfigs）。
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -10,6 +10,32 @@ const androidDir = resolve('src-tauri/gen/android');
 const manifestPath = join(androidDir, 'app/src/main/AndroidManifest.xml');
 const gradlePath = join(androidDir, 'app/build.gradle.kts');
 const propsPath = join(androidDir, 'keystore.properties');
+const iconsDir = resolve('src-tauri/icons/android');
+const resDir = join(androidDir, 'app/src/main/res');
+
+/**
+ * tauri android init 写出的是 CLI 模板自带的默认启动图标，不会读取项目自己的 icons/android，
+ * 所以这里按目录整体覆盖成仓库里的图标（含自适应图标配置与前景图）。
+ */
+function patchIcons() {
+  if (!existsSync(iconsDir)) {
+    console.log('未找到 src-tauri/icons/android，跳过图标覆盖');
+    return;
+  }
+  mkdirSync(resDir, { recursive: true });
+  let count = 0;
+  for (const entry of readdirSync(iconsDir, { withFileTypes: true })) {
+    const from = join(iconsDir, entry.name);
+    if (entry.isDirectory()) {
+      cpSync(from, join(resDir, entry.name), { recursive: true, force: true });
+      count++;
+    } else if (entry.name.endsWith('.png') || entry.name.endsWith('.xml')) {
+      cpSync(from, join(resDir, entry.name), { force: true });
+      count++;
+    }
+  }
+  console.log(`已覆盖 Android 启动图标（${count} 项，来源 src-tauri/icons/android）`);
+}
 
 /** 权限与明文流量：应用要访问内嵌 127.0.0.1 服务，且上游源大量是 http:// */
 function patchManifest() {
@@ -118,4 +144,5 @@ function patchSigning() {
 }
 
 patchManifest();
+patchIcons();
 patchSigning();
