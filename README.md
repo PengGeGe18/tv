@@ -12,5 +12,5 @@ npm run tauri dev
 
 ## 修改版本号
 ```
-V=1.0.5 && sed -i '' -E "s/\"version\": \"[^\"]+\"/\"version\": \"$V\"/" package.json src-tauri/tauri.conf.json && sed -i '' -E "s/^version = \".*\"/version = \"$V\"/" src-tauri/Cargo.toml && (cd src-tauri && cargo build)
+V=1.0.6 && sed -i '' -E "s/\"version\": \"[^\"]+\"/\"version\": \"$V\"/" package.json src-tauri/tauri.conf.json && sed -i '' -E "s/^version = \".*\"/version = \"$V\"/" src-tauri/Cargo.toml && (cd src-tauri && cargo build)
 ```
