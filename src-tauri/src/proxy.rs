@@ -226,16 +226,58 @@ pub async fn handle_live_stream(state: &AppState, target_url: &str) -> Response 
         return resp;
     }
 
-    // FLV / TS 等流媒体：纯流式透传
-    let mut resp = Response::new(stream_body(response));
-    *resp.status_mut() = StatusCode::OK;
-    let out = resp.headers_mut();
-    if !content_type.is_empty() {
-        out.insert("content-type", HeaderValue::from_str(&content_type).unwrap());
-    } else {
-        insert_header(out, "Content-Type", "video/mp2t");
+    /// 透传响应头：上游给什么就原样带出去，缺省按 TS 打包流处理。
+    fn passthrough_headers(resp: &mut Response, content_type: &str) {
+        let out = resp.headers_mut();
+        if content_type.is_empty() {
+            insert_header(out, "Content-Type", "video/mp2t");
+        } else if let Ok(v) = HeaderValue::from_str(content_type) {
+            out.insert("content-type", v);
+        }
+        insert_header(out, "Cache-Control", "no-store, no-transform");
+        insert_header(out, "X-Accel-Buffering", "no");
     }
-    insert_header(out, "Cache-Control", "no-store, no-transform");
-    insert_header(out, "X-Accel-Buffering", "no");
-    resp
+
+    // 部分源把 HLS 清单标成 text/plain、地址又是 .php 之类，靠 content-type 和后缀都判不出来，
+    // 这里嗅探首块：以 #EXTM3U 开头就按清单改写，否则把首块接回流里原样透传。
+    let mut response = response;
+    match response.chunk().await {
+        Ok(Some(first)) if first.starts_with(b"#EXTM3U") => {
+            // 清单本身很小，最多收集 2MB，防止误判后把长流读进内存
+            const MAX_PLAYLIST: usize = 2 * 1024 * 1024;
+            let mut buf = first.to_vec();
+            while buf.len() < MAX_PLAYLIST {
+                match response.chunk().await {
+                    Ok(Some(chunk)) => buf.extend_from_slice(&chunk),
+                    _ => break,
+                }
+            }
+            let text = String::from_utf8_lossy(&buf).into_owned();
+            let rewritten = rewrite_m3u8(&text, &final_url, 0, LIVE_STREAM_BASE);
+            let mut resp = (StatusCode::OK, rewritten).into_response();
+            let h = resp.headers_mut();
+            insert_header(h, "Content-Type", "application/vnd.apple.mpegurl");
+            insert_header(h, "Cache-Control", "no-store");
+            return resp;
+        }
+        Ok(Some(first)) => {
+            // FLV / TS 等流媒体：首块 + 剩余流拼回去透传
+            let rest = response.bytes_stream().map(|res| match res {
+                Ok(bytes) => Ok::<Bytes, std::io::Error>(bytes),
+                Err(e) => Err(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())),
+            });
+            let body = Body::from_stream(
+                futures::stream::once(async move { Ok::<Bytes, std::io::Error>(first) }).chain(rest),
+            );
+            let mut resp = Response::new(body);
+            passthrough_headers(&mut resp, &content_type);
+            return resp;
+        }
+        Ok(None) => {
+            let mut resp = Response::new(Body::empty());
+            passthrough_headers(&mut resp, &content_type);
+            return resp;
+        }
+        Err(e) => return json_error(&format!("直播流读取失败: {}", e), 502),
+    }
 }
