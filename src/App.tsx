@@ -1,10 +1,12 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BrowserRouter, NavLink, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StatusProvider, useStatus } from '@/lib/status';
 import { useLiveSources, useSources } from '@/lib/store';
 import { bootstrapSources, ensureSourcesFile, syncDefaultSubscriptions } from '@/lib/sources-sync';
 import { useSearch } from '@/lib/search-store';
+import { useHistory } from '@/lib/history-store';
+import { initApiBase } from '@/lib/api-base';
 import { api } from '@/lib/client-api';
 import DownloadPanel from '@/components/DownloadPanel';
 import Home from '@/pages/Home';
@@ -12,6 +14,7 @@ import Search from '@/pages/Search';
 import Watch from '@/pages/Watch';
 import Sources from '@/pages/Sources';
 import Live from '@/pages/Live';
+import HistoryPage from '@/pages/History';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -37,6 +40,9 @@ function Header() {
           </NavLink>
           <NavLink to="/search" className={linkCls}>
             搜索
+          </NavLink>
+          <NavLink to="/history" className={linkCls}>
+            历史
           </NavLink>
           <NavLink to="/live" className={linkCls}>
             直播
@@ -70,6 +76,9 @@ function SourcesBootstrap() {
         // 读取失败就退回 localStorage 缓存
       }
 
+      // 观看历史也要在播放页可用前先读回来，避免覆盖掉已有记录
+      await useHistory.getState().load();
+
       const result = await bootstrapSources();
       if (!result.fromFile) {
         if (status.defaultSources?.length) {
@@ -98,6 +107,13 @@ function Footer() {
 }
 
 export default function App() {
+  // 移动端要先拿到内嵌服务端口，之后所有 /api 请求才有着落
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    void initApiBase().finally(() => setReady(true));
+  }, []);
+  if (!ready) return null;
+
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
@@ -111,6 +127,7 @@ export default function App() {
                 <Route path="/search" element={<Search />} />
                 <Route path="/live" element={<Live />} />
                 <Route path="/watch" element={<Watch />} />
+                <Route path="/history" element={<HistoryPage />} />
                 <Route path="/sources" element={<Sources />} />
               </Routes>
             </main>

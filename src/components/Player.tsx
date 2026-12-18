@@ -10,16 +10,25 @@ interface PlayerProps {
   poster?: string;
   /** 直播流：走 /api/live/stream 代理（长连接，不重写 m3u8 分片为点播代理） */
   live?: boolean;
+  /** 起播位置（秒）：从观看历史续播时传入 */
+  startTime?: number;
+  /** 播放进度回调（秒）：用于记录观看历史，调用方自行节流 */
+  onProgress?: (position: number, duration: number) => void;
   /** 播放失败（分片/清单加载不出来）时回调，便于上层给出返回入口 */
   onError?: () => void;
 }
 
-export default function Player({ url, poster, live, onError }: PlayerProps) {
+export default function Player({ url, poster, live, startTime, onProgress, onError }: PlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const artRef = useRef<Artplayer | null>(null);
   // 用 ref 持有回调，避免调用方每次渲染传入新函数导致播放器重建
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
+  const onProgressRef = useRef(onProgress);
+  onProgressRef.current = onProgress;
+  // 续播位置只在新播放器就绪时消费一次，后续章节切换/进度更新不需要重建播放器
+  const startTimeRef = useRef(startTime);
+  startTimeRef.current = startTime;
 
   useEffect(() => {
     if (!containerRef.current || !url) return;
@@ -82,6 +91,21 @@ export default function Player({ url, poster, live, onError }: PlayerProps) {
       return;
     }
     artRef.current = art;
+
+    // 续播：等媒体可播放后再跳转，否则设置 currentTime 会被元数据加载覆盖
+    art.on('ready', () => {
+      const start = startTimeRef.current;
+      if (!start || !Number.isFinite(start) || start <= 1) return;
+      try {
+        art.currentTime = start;
+      } catch {
+        // 部分直链不允许 seek，忽略即可
+      }
+    });
+    // 进度回调：调用方按需节流后写观看历史
+    art.on('video:timeupdate', () => {
+      onProgressRef.current?.(art.currentTime || 0, art.duration || 0);
+    });
 
     return () => {
       // 必须先停掉媒体：art.destroy() 之外还要中断 Hls/mpegts 与 <video>，

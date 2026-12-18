@@ -263,3 +263,32 @@ export interface SourcesFileResponse {
   liveSources: LiveSourceConfig[];
   updatedAt: number;
 }
+
+// —— 观看历史（/api/history，最多 50 条）——
+
+export interface HistoryItem {
+  /** 点播源里的视频 ID */
+  id: string;
+  name: string;
+  pic?: string;
+  sourceKey: string;
+  sourceName: string;
+  sourceUrl: string;
+  isAdult?: boolean;
+  /** 看到第几集（0 起） */
+  index: number;
+  /** 已看秒数 */
+  position: number;
+  /** 总时长（秒，未知为 0） */
+  duration?: number;
+  /** 总集数 */
+  total?: number;
+  /** 最近一次观看时间（毫秒时间戳） */
+  updatedAt: number;
+}
+
+export interface HistoryResponse {
+  items: HistoryItem[];
+  /** 落盘路径，展示在历史页面 */
+  path: string;
+}

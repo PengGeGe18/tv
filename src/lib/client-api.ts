@@ -1,6 +1,7 @@
 'use client';
 
-import type { SearchResponse, SearchStreamEvent, SourceSearchOutcome, VideoDetail, DoubanResponse, BangumiCalendarResponse, AuthStatusResponse, SourceConfig, SearchResultItem, LivePlaylistResponse, LiveEpgResponse, SourceListPayload, QualityProbeItem, QualityProbeResult, DownloadTask, LiveSourceConfig, SourcesFileResponse } from './types';
+import type { SearchResponse, SearchStreamEvent, SourceSearchOutcome, VideoDetail, DoubanResponse, BangumiCalendarResponse, AuthStatusResponse, SourceConfig, SearchResultItem, LivePlaylistResponse, LiveEpgResponse, SourceListPayload, QualityProbeItem, QualityProbeResult, DownloadTask, LiveSourceConfig, SourcesFileResponse, HistoryItem, HistoryResponse } from './types';
+import { apiUrl } from './api-base';
 
 /**
  * 客户端 API 封装（本版本无访问密码，直接请求）。
@@ -67,7 +68,7 @@ async function consumeNdjson<T>(res: Response, onEvent: (event: T) => void): Pro
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(url, init);
+    res = await fetch(apiUrl(url), init);
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') throw err;
     throw new ApiError('网络请求失败，请检查网络连接', 0);
@@ -130,7 +131,7 @@ export const api = {
   ): Promise<void> => {
     let res: Response;
     try {
-      res = await fetch('/api/quality?stream=1', {
+      res = await fetch(apiUrl('/api/quality?stream=1'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ items }),
@@ -211,6 +212,17 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
+  /** 观看历史：读取落盘的 history.json（最多 50 条） */
+  loadHistory: () => request<HistoryResponse>('/api/history'),
+
+  /** 观看历史：覆盖写入（后端会去重、按时间倒序并截断到 50 条） */
+  saveHistory: (items: HistoryItem[]) =>
+    request<{ ok: boolean; count: number; path: string }>('/api/history', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items }),
+    }),
+
   /** 点播源探活：以搜索 "test" 的耗时与结果量衡量可用性 */
   testSource: (url: string) =>
     request<{ ok: boolean; ms: number; count?: number; error?: string }>('/api/source/test', {
@@ -284,7 +296,7 @@ export const api = {
   /** 订阅导出（.m3u）下载地址 */
   liveExportUrl: (url: string) => {
     const sp = new URLSearchParams({ url, format: 'm3u' });
-    return `/api/live/playlist?${sp.toString()}`;
+    return apiUrl(`/api/live/playlist?${sp.toString()}`);
   },
 
   /** 批量测活：分片级探测频道可达性与延迟（单批最多 50 条） */
@@ -308,7 +320,7 @@ export const api = {
     onResult: (result: LiveProbeResult) => void,
     signal?: AbortSignal
   ): Promise<void> => {
-    const res = await fetch('/api/live/probe?stream=1', {
+    const res = await fetch(apiUrl('/api/live/probe?stream=1'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ urls }),
@@ -334,7 +346,7 @@ async function searchStream(
   onSource: (outcome: SourceSearchOutcome) => void,
   signal?: AbortSignal
 ): Promise<SearchResponse> {
-  const res = await fetch('/api/search?stream=1', {
+  const res = await fetch(apiUrl('/api/search?stream=1'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ wd, sources, filterAdult }),

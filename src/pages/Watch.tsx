@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/client-api';
+import { historyKey, useHistory } from '@/lib/history-store';
 import type { SourceConfig, VideoDetail } from '@/lib/types';
 import Player from '@/components/Player';
 import { DOWNLOAD_QUERY_KEY } from '@/components/DownloadPanel';
@@ -44,8 +45,12 @@ export default function Watch() {
   const id = params.get('id') || '';
   const title = params.get('name') || '';
   const pic = params.get('pic') || undefined;
-  const rawIndex = Number(params.get('index') ?? 0);
-  const index = Number.isFinite(rawIndex) ? rawIndex : 0;
+  // 集数：链接上带了 index 就用它，否则沿用观看历史里上次看到的集数
+  const rawIndex = Number(params.get('index') ?? NaN);
+  const indexParam = Number.isFinite(rawIndex) && rawIndex >= 0 ? rawIndex : null;
+  // 续播位置（秒）：从观看历史进入时带上
+  const rawStart = Number(params.get('t') ?? 0);
+  const resumeAt = Number.isFinite(rawStart) && rawStart > 1 ? rawStart : 0;
 
   const [detail, setDetail] = useState<VideoDetail | null>(null);
   const [loading, setLoading] = useState(false);
@@ -102,9 +107,60 @@ export default function Watch() {
   }, [source, id]);
 
   const episodes = detail?.episodes ?? [];
-  const safeIndex = Math.min(Math.max(index, 0), Math.max(episodes.length - 1, 0));
+  // 上次看到第几集：仅在链接没指定 index 时兜底
+  const savedEntry = useMemo(() => {
+    if (!source || !id) return undefined;
+    return useHistory.getState().items.find((it) => historyKey(it) === historyKey({ sourceUrl: source.url, id }));
+  }, [source, id]);
+  const safeIndex = Math.min(
+    Math.max(indexParam ?? savedEntry?.index ?? 0, 0),
+    Math.max(episodes.length - 1, 0)
+  );
   const currentUrl = episodes[safeIndex] ?? '';
   const info = detail?.videoInfo;
+
+  /** 写观看历史：同一视频只保留一条，未提供的字段沿用上一次的记录 */
+  const record = useCallback(
+    (patch: { index?: number; position?: number; duration?: number }) => {
+      if (!source || !id) return;
+      const prev = useHistory.getState().items.find(
+        (it) => historyKey(it) === historyKey({ sourceUrl: source.url, id })
+      );
+      useHistory.getState().upsert({
+        id,
+        name: info?.title || title || prev?.name || id,
+        pic: pic || info?.cover || prev?.pic,
+        sourceKey: source.key,
+        sourceName: source.name,
+        sourceUrl: source.url,
+        isAdult: source.isAdult,
+        index: patch.index ?? prev?.index ?? safeIndex,
+        position: patch.position ?? prev?.position ?? resumeAt,
+        duration: patch.duration || prev?.duration || 0,
+        total: episodes.length || prev?.total || 0,
+        updatedAt: Date.now(),
+      });
+    },
+    [source, id, info, title, pic, safeIndex, resumeAt, episodes.length]
+  );
+
+  // 进入详情、切换集数时先落一条记录，保证历史页能拿到标题/封面/集数
+  useEffect(() => {
+    if (!detail) return;
+    record({ index: safeIndex });
+  }, [detail, safeIndex, record]);
+
+  // 进度回调节流：每 10 秒最多写一次，避免频繁落盘
+  const lastReportRef = useRef(0);
+  const handleProgress = useCallback(
+    (position: number, duration: number) => {
+      const now = Date.now();
+      if (now - lastReportRef.current < 10_000) return;
+      lastReportRef.current = now;
+      record({ position, duration });
+    },
+    [record]
+  );
 
   const [dlMsg, setDlMsg] = useState('');
   const [dlStarting, setDlStarting] = useState(false);
@@ -175,7 +231,13 @@ export default function Watch() {
             </div>
           )}
           {!loading && !error && currentUrl && (
-            <Player key={currentUrl} url={currentUrl} poster={pic || info?.cover} />
+            <Player
+              key={currentUrl}
+              url={currentUrl}
+              poster={pic || info?.cover}
+              startTime={resumeAt}
+              onProgress={handleProgress}
+            />
           )}
           {!loading && !error && currentUrl && (
             <div className="mt-2 flex flex-wrap items-center gap-3">

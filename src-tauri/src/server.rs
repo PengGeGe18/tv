@@ -14,6 +14,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use futures::StreamExt;
 use rust_embed::RustEmbed;
+use tower_http::cors::CorsLayer;
 
 use crate::routes;
 use crate::state::AppState;
@@ -53,8 +54,14 @@ pub fn build_router(state: AppState) -> Router {
             "/api/ui-state",
             get(crate::ui_state::get_ui_state).put(crate::ui_state::put_ui_state),
         )
+        .route(
+            "/api/history",
+            get(crate::history::get_history).put(crate::history::put_history),
+        )
         .with_state(state)
         .fallback(frontend_fallback)
+        // 移动端 WebView 源为 tauri.localhost，访问 127.0.0.1 上的本服务属于跨域
+        .layer(CorsLayer::permissive())
 }
 
 async fn frontend_fallback(req: Request) -> Response {

@@ -88,7 +88,18 @@ pub(crate) fn data_dir() -> PathBuf {
         let base = std::env::var("APPDATA").unwrap_or_else(|_| ".".to_string());
         return PathBuf::from(base).join("com.peng.tv");
     }
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(target_os = "android")]
+    {
+        // Android 上 HOME 不可靠，应用私有可写目录固定在包名对应的 files 下
+        for dir in ["/data/user/0/com.peng.tv/files", "/data/data/com.peng.tv/files"] {
+            let path = PathBuf::from(dir);
+            if path.is_dir() {
+                return path;
+            }
+        }
+        return PathBuf::from(".");
+    }
+    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "android")))]
     {
         let base = std::env::var("XDG_CONFIG_HOME")
             .ok()

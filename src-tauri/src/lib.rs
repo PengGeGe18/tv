@@ -10,6 +10,7 @@ mod cms;
 mod config;
 mod download;
 mod http_client;
+mod history;
 mod live;
 mod m3u8;
 mod probe;

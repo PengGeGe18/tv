@@ -182,9 +182,9 @@ jobs:
       - name: Initialize Android project
         run: pnpm exec tauri android init --ci
 
-      # Tauri 2 只认 gen/android/keystore.properties + Gradle signingConfigs，
-      # 因此要在 init 之后注入签名配置（脚本幂等，未配置密钥时自动跳过）
-      - name: Configure Android signing
+      # Tauri 2 生成的工程只声明 INTERNET、release 默认禁明文，
+      # 且签名只认 keystore.properties + Gradle signingConfigs，故在 init 之后统一补齐
+      - name: Prepare Android project
         env:
           ANDROID_SIGNING_KEY_JKS_BASE64: ${{ secrets.ANDROID_SIGNING_KEY_JKS_BASE64 }}
           ANDROID_KEY_BASE64: ${{ secrets.ANDROID_KEY_BASE64 }}
@@ -192,7 +192,7 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          node scripts/android-signing.mjs
+          node scripts/android-prepare.mjs
           if [ -f src-tauri/gen/android/keystore.properties ]; then
             echo "SIGNING_ENABLED=true" >> "$GITHUB_ENV"
           fi
